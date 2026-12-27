@@ -15,14 +15,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unpack ZIP archive if present
+      - name: Unpack latest ZIP archive & detect version
+        id: meta
         run: |
-          if [ ! -f "package.json" ]; then
-            ZIP_FILE=$(ls -t spendbook_android*.zip *.zip 2>/dev/null | head -n 1 || true)
-            if [ -n "$ZIP_FILE" ]; then
-              echo "Unzipping $ZIP_FILE..."
-              unzip -o "$ZIP_FILE" -d .
-            fi
+          ZIP_FILE=$(ls -1 spendbook_android*.zip *.zip 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Unzipping latest archive: $ZIP_FILE..."
+            unzip -o "$ZIP_FILE" -d .
           fi
           if [ ! -f "package.json" ]; then
             SUBDIR=$(find . -maxdepth 3 -name "package.json" -printf "%h\n" | head -n 1 || true)
@@ -31,6 +30,9 @@ jobs:
             fi
           fi
           test -f package.json
+          APP_VER=$(python3 -c "import json; print(json.load(open('package.json'))['version'])")
+          echo "Detected version: $APP_VER"
+          echo "version=$APP_VER" >> $GITHUB_OUTPUT
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -49,10 +51,10 @@ jobs:
       - name: Install npm dependencies
         run: npm install
 
-      - name: Add Android platform & patch native offline spend tracker
+      - name: Add Android platform & patch native spend tracker
         run: |
           export APP_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
-          echo "Using APP_VERSION_CODE=$APP_VERSION_CODE"
+          echo "Building v${{ steps.meta.outputs.version }} (versionCode $APP_VERSION_CODE)"
           npx cap add android
           python3 scripts/patch_android.py
           npx cap sync android
@@ -74,7 +76,7 @@ jobs:
             ALIAS="$KEY_ALIAS"
             KEY_PASS="$KEY_PASSWORD"
           else
-            echo "Using permanent bundled signing/spendbook-release.jks for consistent in-place updates..."
+            echo "Using permanent bundled signing/spendbook-release.jks..."
             cp ../signing/spendbook-release.jks app/release.keystore
             STORE_PASS="SpendBook2026!"
             ALIAS="spendbook"
@@ -87,19 +89,20 @@ jobs:
             -Pandroid.injected.signing.key.alias="$ALIAS" \
             -Pandroid.injected.signing.key.password="$KEY_PASS"
 
-          cp app/build/outputs/apk/release/app-release.apk ../SpendBook-v1.0.4.apk
-          echo "apk_path=SpendBook-v1.0.4.apk" >> $GITHUB_OUTPUT
+          APK_NAME="SpendBook-v${{ steps.meta.outputs.version }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../$APK_NAME"
+          echo "apk_path=$APK_NAME" >> $GITHUB_OUTPUT
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SpendBook-APK
+          name: SpendBook-v${{ steps.meta.outputs.version }}-APK
           path: ${{ steps.build_apk.outputs.apk_path }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.4-${{ github.run_number }}
-          name: SpendBook v1.0.4 (Build ${{ github.run_number }})
+          tag_name: v${{ steps.meta.outputs.version }}-${{ github.run_number }}
+          name: SpendBook v${{ steps.meta.outputs.version }} (Build ${{ github.run_number }})
           files: ${{ steps.build_apk.outputs.apk_path }}
-          body: "SpendBook v1.0.4 — Permanently signed updatable release with in-app GitHub Releases OTA updater, Spend Analysis Dashboard, and custom category blocks."
+          body: "SpendBook v${{ steps.meta.outputs.version }} — Offline Expense & Budget Tracker (permanently signed updatable release)."
