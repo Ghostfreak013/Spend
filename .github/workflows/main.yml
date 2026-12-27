@@ -1,4 +1,4 @@
-name: Build SpendBook Android APK
+name: Build SpendBook Updatable Android APK
 
 on:
   push:
@@ -27,11 +27,9 @@ jobs:
           if [ ! -f "package.json" ]; then
             SUBDIR=$(find . -maxdepth 3 -name "package.json" -printf "%h\n" | head -n 1 || true)
             if [ -n "$SUBDIR" ] && [ "$SUBDIR" != "." ]; then
-              echo "Moving project files from $SUBDIR to root..."
               cp -r "$SUBDIR"/. .
             fi
           fi
-          ls -la
           test -f package.json
 
       - name: Setup Node.js 20
@@ -52,12 +50,14 @@ jobs:
         run: npm install
 
       - name: Add Android platform & patch native offline spend tracker
+        env:
+          APP_VERSION_CODE: ${{ 100 + github.run_number }}
         run: |
           npx cap add android
           python3 scripts/patch_android.py
           npx cap sync android
 
-      - name: Build Signed Release or Debug APK
+      - name: Build Permanently Signed Updatable Release APK
         id: build_apk
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -68,19 +68,27 @@ jobs:
           cd android
           chmod +x gradlew
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Using repository secret keystore..."
             echo "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
-            ./gradlew assembleRelease \
-              -Pandroid.injected.signing.store.file="$PWD/app/release.keystore" \
-              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
-            cp app/build/outputs/apk/release/app-release.apk ../SpendBook-v1.0.0.apk
-            echo "apk_path=SpendBook-v1.0.0.apk" >> $GITHUB_OUTPUT
+            STORE_PASS="$KEYSTORE_PASSWORD"
+            ALIAS="$KEY_ALIAS"
+            KEY_PASS="$KEY_PASSWORD"
           else
-            ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk ../SpendBook-v1.0.0-debug.apk
-            echo "apk_path=SpendBook-v1.0.0-debug.apk" >> $GITHUB_OUTPUT
+            echo "Using permanent bundled signing/spendbook-release.jks for consistent in-place updates..."
+            cp ../signing/spendbook-release.jks app/release.keystore
+            STORE_PASS="SpendBook2026!"
+            ALIAS="spendbook"
+            KEY_PASS="SpendBook2026!"
           fi
+
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/app/release.keystore" \
+            -Pandroid.injected.signing.store.password="$STORE_PASS" \
+            -Pandroid.injected.signing.key.alias="$ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+
+          cp app/build/outputs/apk/release/app-release.apk ../SpendBook-v1.0.4.apk
+          echo "apk_path=SpendBook-v1.0.4.apk" >> $GITHUB_OUTPUT
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -91,7 +99,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0-${{ github.run_number }}
-          name: SpendBook v1.0.0 (Build ${{ github.run_number }})
+          tag_name: v1.0.4-${{ github.run_number }}
+          name: SpendBook v1.0.4 (Build ${{ github.run_number }})
           files: ${{ steps.build_apk.outputs.apk_path }}
-          body: "100% Offline Daily Expense & Budget Tracker with Auto-Track UPI/SMS Spend Prompts."
+          body: "SpendBook v1.0.4 — Permanently signed updatable release with in-app GitHub Releases OTA updater, Spend Analysis Dashboard, and custom category blocks."
