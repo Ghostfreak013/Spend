@@ -50,9 +50,9 @@ jobs:
         run: npm install
 
       - name: Add Android platform & patch native offline spend tracker
-        env:
-          APP_VERSION_CODE: ${{ 100 + github.run_number }}
         run: |
+          export APP_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "Using APP_VERSION_CODE=$APP_VERSION_CODE"
           npx cap add android
           python3 scripts/patch_android.py
           npx cap sync android
