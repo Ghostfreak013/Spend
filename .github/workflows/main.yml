@@ -15,6 +15,25 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Unpack ZIP archive if present
+        run: |
+          if [ ! -f "package.json" ]; then
+            ZIP_FILE=$(ls -t spendbook_android*.zip *.zip 2>/dev/null | head -n 1 || true)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Unzipping $ZIP_FILE..."
+              unzip -o "$ZIP_FILE" -d .
+            fi
+          fi
+          if [ ! -f "package.json" ]; then
+            SUBDIR=$(find . -maxdepth 3 -name "package.json" -printf "%h\n" | head -n 1 || true)
+            if [ -n "$SUBDIR" ] && [ "$SUBDIR" != "." ]; then
+              echo "Moving project files from $SUBDIR to root..."
+              cp -r "$SUBDIR"/. .
+            fi
+          fi
+          ls -la
+          test -f package.json
+
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
